@@ -15,14 +15,15 @@ import '../widgets/theme_menu_button.dart';
 import 'reader_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key});
+  const LibraryScreen({super.key, this.storage});
+  final BookStorageService? storage;
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  final _storage = BookStorageService();
+  late final _storage = widget.storage ?? BookStorageService();
   final _progressService = ReadingProgressService();
   final _cache = AnalysisCacheService();
   List<Book> _books = [];
@@ -63,12 +64,13 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 
   /// AC 2.1: по нажатию на карточку открывается экран чтения
-  Future<void> _openBook(Book book) async {
+  Future<void> _openBook(Book book, {bool showAiHint = false}) async {
     final dirPath = _booksDirPath ?? (await _storage.booksDir()).path;
     if (!mounted) return;
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ReaderScreen(
+          showAiHint: showAiHint,
           book: book,
           filePath: p.join(dirPath, book.fileName),
         ),
@@ -217,8 +219,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
         final columns = ((width + spacing) / (minCardWidth + spacing))
             .floor()
             .clamp(2, 6);
-        final cardWidth =
-            ((width - spacing * (columns - 1)) / columns).floorToDouble();
+        final cardWidth = ((width - spacing * (columns - 1)) / columns)
+            .floorToDouble();
         return Wrap(
           spacing: spacing,
           runSpacing: 22,
@@ -244,6 +246,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
   @override
   Widget build(BuildContext context) {
     final lastRead = _lastRead;
+    final aiBook = lastRead ?? _books.firstOrNull;
 
     return Scaffold(
       appBar: AppBar(
@@ -278,8 +281,6 @@ class _LibraryScreenState extends State<LibraryScreen> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _books.isEmpty
-          ? const _EmptyLibrary()
           : CustomScrollView(
               slivers: [
                 SliverToBoxAdapter(
@@ -299,15 +300,32 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             onTap: () => _openBook(lastRead),
                             onMenu: () => _showBookMenu(lastRead),
                           ),
-                          const SizedBox(height: 28),
+                          const SizedBox(height: 18),
                         ],
-                        _SectionTitle('Все книги · ${_books.length}'),
-                        SizedBox(height: _grid ? 12 : 4),
+                        _AiExplanationCard(
+                          hasBook: aiBook != null,
+                          onTap: aiBook != null
+                              ? () => _openBook(aiBook, showAiHint: true)
+                              : (_importing ? null : _addBook),
+                        ),
+                        if (_books.isNotEmpty) ...[
+                          const SizedBox(height: 28),
+                          _SectionTitle('Все книги · ${_books.length}'),
+                          SizedBox(height: _grid ? 12 : 4),
+                        ],
                       ],
                     ),
                   ),
                 ),
-                if (_grid)
+                if (_books.isEmpty)
+                  const SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: Padding(
+                      padding: EdgeInsets.only(bottom: 96),
+                      child: _EmptyLibrary(),
+                    ),
+                  )
+                else if (_grid)
                   SliverPadding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     sliver: SliverToBoxAdapter(child: _buildGrid()),
@@ -330,7 +348,8 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         const Divider(indent: 90, endIndent: 20),
                   ),
                 // Отступ, чтобы последняя книга не пряталась под кнопкой.
-                const SliverToBoxAdapter(child: SizedBox(height: 96)),
+                if (_books.isNotEmpty)
+                  const SliverToBoxAdapter(child: SizedBox(height: 96)),
               ],
             ),
     );
@@ -377,6 +396,50 @@ class _EmptyLibrary extends StatelessWidget {
               style: AppText.body.copyWith(color: c.textSecondary),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AiExplanationCard extends StatelessWidget {
+  const _AiExplanationCard({required this.hasBook, required this.onTap});
+  final bool hasBook;
+
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Material(
+      color: colors.highlight,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'AI-объяснения',
+                style: AppText.bodyStrong.copyWith(color: colors.chipText),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Flexible(
+                    child: Text(
+                      hasBook ? 'Как объяснить фразу в книге' : 'Добавьте книгу, чтобы попробовать AI-объяснение текста',
+                      style: AppText.body.copyWith(color: colors.chipText),
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 18, color: colors.chipText),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );
