@@ -33,12 +33,18 @@ TextStyle readerTextStyle(BuildContext context) =>
 /// Экран чтения (US-02): постраничный просмотр книги, сохранение позиции,
 /// выделение текста с вызовом шторки «Объяснить с AI» (US-03).
 class ReaderScreen extends StatefulWidget {
-  const ReaderScreen({super.key, required this.book, required this.filePath});
+  const ReaderScreen({
+    super.key,
+    required this.book,
+    required this.filePath,
+    this.showAiHint = false,
+  });
 
   final Book book;
 
   /// Путь к .epub внутри папки приложения
   final String filePath;
+  final bool showAiHint;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -84,10 +90,6 @@ class _ReaderScreenState extends State<ReaderScreen>
   String _selectedParagraph = '';
   int _selectedChapterIndex = 0;
   static const _aiHintSeenKey = 'reader_ai_card_seen';
-  static const _aiHint =
-      'Выделите слово или отрывок текста и нажмите на эту кнопку. '
-      'AI объяснит сложные слова, выражения и смысл текста.';
-  final _aiHintKey = GlobalKey();
   bool _aiHintOpen = false;
   bool _aiHintScheduled = false;
 
@@ -261,9 +263,12 @@ class _ReaderScreenState extends State<ReaderScreen>
     });
   }
 
-  Future<void> _showFirstAiHint() async {
+  Future<void> _showInitialAiHint() async {
     final prefs = await SharedPreferences.getInstance();
-    if (!mounted || prefs.getBool(_aiHintSeenKey) == true) return;
+    if (!mounted ||
+        (!widget.showAiHint && prefs.getBool(_aiHintSeenKey) == true)) {
+      return;
+    }
     if (ModalRoute.of(context)?.isCurrent != true) return;
     if (_selectedText.isNotEmpty || _aiHintOpen) return;
     await _showAiHint();
@@ -353,128 +358,60 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   Future<void> _showAiHint() async {
     if (!mounted || _aiHintOpen) return;
-    final rect = _aiHintKey.currentContext?.findRenderObject();
-    if (rect is! RenderBox || !rect.attached) return;
-    final anchor = rect.localToGlobal(rect.size.center(Offset.zero));
     _aiHintOpen = true;
+    final colors = context.colors;
     try {
       await showDialog<void>(
         context: context,
         barrierColor: Colors.transparent,
-        builder: (dialogContext) {
-          final colors = dialogContext.colors;
-          return SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                final width = (constraints.maxWidth - 32)
-                    .clamp(0.0, 320.0)
-                    .toDouble();
-                final right = (constraints.maxWidth - anchor.dx - width / 2)
-                    .clamp(
-                      16.0,
-                      (constraints.maxWidth - width - 16).clamp(
-                        16.0,
-                        double.infinity,
-                      ),
-                    )
-                    .toDouble();
-                return Stack(
+        builder: (dialogContext) => Dialog(
+          alignment: Alignment.bottomCenter,
+          insetPadding: const EdgeInsets.all(14),
+          backgroundColor: colors.highlight,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 8, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Positioned(
-                      top: kToolbarHeight + 28,
-                      right: right,
-                      width: width,
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight:
-                              (constraints.maxHeight - kToolbarHeight - 44)
-                                  .clamp(0.0, double.infinity)
-                                  .toDouble(),
-                        ),
-                        child: SingleChildScrollView(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Material(
-                                color: colors.highlight,
-                                elevation: 4,
-                                borderRadius: BorderRadius.circular(20),
-                                child: Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    8,
-                                    12,
-                                    12,
-                                  ),
-                                  child: Column(
-                                    mainAxisSize: MainAxisSize.min,
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Row(
-                                        children: [
-                                          Icon(
-                                            Icons.auto_awesome,
-                                            color: colors.accentStrong,
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 8),
-                                          Expanded(
-                                            child: Text(
-                                              'Объяснение с AI',
-                                              style: AppText.bodyStrong
-                                                  .copyWith(color: colors.text),
-                                            ),
-                                          ),
-                                          IconButton(
-                                            tooltip: 'Закрыть',
-                                            onPressed: () =>
-                                                Navigator.of(dialogContext)
-                                                    .pop(),
-                                            icon: Icon(
-                                              Icons.close,
-                                              color: colors.textSecondary,
-                                              size: 20,
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                      Text(
-                                        _aiHint,
-                                        style: Theme.of(dialogContext)
-                                            .textTheme
-                                            .bodyMedium
-                                            ?.copyWith(color: colors.text),
-                                      ),
-                                      const SizedBox(height: 12),
-                                      Align(
-                                        alignment: Alignment.centerRight,
-                                        child: FilledButton(
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor:
-                                                colors.accentStrong,
-                                            foregroundColor: colors.onAccent,
-                                          ),
-                                          onPressed: () =>
-                                              Navigator.of(dialogContext).pop(),
-                                          child: const Text('Понятно'),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
+                    Expanded(
+                      child: Text(
+                        'Объясните фразу в книге',
+                        style: AppText.bodyStrong.copyWith(
+                          color: colors.chipText,
                         ),
                       ),
                     ),
+                    IconButton(
+                      tooltip: 'Закрыть',
+                      onPressed: () => Navigator.pop(dialogContext),
+                      icon: Icon(
+                        Icons.close,
+                        size: 20,
+                        color: colors.textSecondary,
+                      ),
+                    ),
                   ],
-                );
-              },
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(right: 12),
+                  child: Text(
+                    'Нажмите и удерживайте слово. Чтобы выделить фразу, '
+                    'перетащите маркеры выделения. Затем нажмите кнопку '
+                    'со звёздочками на верхней панели.',
+                    style: AppText.body.copyWith(color: colors.text),
+                  ),
+                ),
+              ],
             ),
-          );
-        },
+          ),
+        ),
       );
     } finally {
       _aiHintOpen = false;
@@ -485,7 +422,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     final hasSelection = _selectedText.isNotEmpty;
     final colors = context.colors;
     return IconButton(
-      key: _aiHintKey,
       style: IconButton.styleFrom(
         backgroundColor: hasSelection ? colors.accentStrong : null,
         foregroundColor: hasSelection ? colors.onAccent : colors.accentStrong,
@@ -524,7 +460,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                 if (!_aiHintScheduled && _pages.isNotEmpty) {
                   _aiHintScheduled = true;
                   WidgetsBinding.instance.addPostFrameCallback((_) {
-                    if (mounted) unawaited(_showFirstAiHint());
+                    if (mounted) unawaited(_showInitialAiHint());
                   });
                 }
                 if (_pages.isEmpty) {
